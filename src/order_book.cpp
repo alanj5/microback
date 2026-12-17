@@ -204,7 +204,7 @@ std::vector<Order> OrderBook::orders_at(Side side, PriceTicks price) const {
     return side == Side::Buy ? collect(bids_) : collect(asks_);
 }
 double OrderBook::imbalance(std::size_t levels) const {
-    // Reporting metric only; never authoritative prices/quantities.
+    // Strategies and reports use this ratio. The underlying quantities stay in integer lots.
     long double bid = 0, ask = 0;
     auto sum = [levels](const auto &prices) {
         long double total = 0;

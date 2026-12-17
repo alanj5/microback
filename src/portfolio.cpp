@@ -15,6 +15,7 @@ MoneyAtoms mark_value(Midpoint mark, MoneyAtoms qty) {
 Portfolio::Portfolio(MoneyAtoms initial_cash) : initial_cash_(initial_cash) {
     state_.cash = initial_cash;
 }
+
 void Portfolio::apply(const Fill &fill) {
     if (fill.quantity.value() <= 0 || fill.price.value() <= 0 ||
         (fill.side != Side::Buy && fill.side != Side::Sell))
@@ -36,7 +37,8 @@ void Portfolio::apply(const Fill &fill) {
         next.basis = money_add(next.basis, notional);
     else {
         const auto old_size = abs_money(old), close = std::min(old_size, abs_money(delta));
-        // Divide first: allocation products are bounded by basis; remainder product fits 128 bits.
+        // Allocate floor(basis * close / old_size) to the closed lots. Splitting
+        // the basis into quotient and remainder avoids overflowing the product.
         const auto allocation = money_add(money_mul(next.basis / old_size, close),
                                           money_mul(next.basis % old_size, close) / old_size);
         const auto closed_value =
@@ -59,6 +61,7 @@ void Portfolio::apply(const Fill &fill) {
             next.arrival_slippage, money_sub(signed_cost, mark_value(*fill.arrival_mid, delta)));
     state_ = next;
 }
+
 Valuation Portfolio::mark(Midpoint mid) const {
     const auto value = mark_value(mid, state_.position.value());
     const auto equity = money_add(state_.cash, value);
@@ -67,6 +70,7 @@ Valuation Portfolio::mark(Midpoint mid) const {
     const auto signed_basis = state_.position.value() < 0 ? -state_.basis : state_.basis;
     return {equity, gross, net, money_sub(value, signed_basis), abs_money(value)};
 }
+
 double Portfolio::average_entry_ticks() const {
     if (state_.position.value() == 0)
         return 0;

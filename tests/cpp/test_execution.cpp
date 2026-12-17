@@ -159,18 +159,26 @@ TEST_CASE("Client FIFO prevents duplicate passive fills and cancellation release
     REQUIRE(order(c, b).status == OrderStatus::Filled);
     REQUIRE(c.valid());
 }
+
 TEST_CASE("Latency blocks unrealistically favourable stale-book fills") {
     for (auto type : {OrderType::Market, OrderType::Limit}) {
         ExecutionEngine e{{Timestamp{100}, QueueModel::Conservative, 0, 0}};
         init(e);
+
+        // At 0 ns the two asks are 102 and 103. The order takes 100 ns to arrive.
         const auto id = e.submit(Side::Buy, type, TimeInForce::GTC, QuantityLots{1},
                                  type == OrderType::Limit ? PriceTicks{102} : PriceTicks{});
         e.flush();
         REQUIRE(e.fills().empty());
+
+        // At 50 ns the ask at 102 moves to 110, leaving 103 as the best ask.
         e.on_market_event(ev(50, 6, 2, 110, 10, MarketEventType::Modify, Side::Sell));
         REQUIRE(e.fills().empty());
         REQUIRE(order(e, id).status == OrderStatus::Pending);
+
+        // At 100 ns the ask at 103 moves to 111. The arriving order now sees 110.
         e.on_market_event(ev(100, 7, 3, 111, 20, MarketEventType::Modify, Side::Sell));
+
         if (type == OrderType::Market) {
             REQUIRE(e.fills().size() == 1);
             REQUIRE(e.fills()[0].timestamp == Timestamp{100});
@@ -184,32 +192,43 @@ TEST_CASE("Latency blocks unrealistically favourable stale-book fills") {
         REQUIRE(e.valid());
     }
 }
+
 TEST_CASE("Arrival between external events uses only previously observable book") {
     ExecutionEngine e{{Timestamp{50}, QueueModel::Conservative, 0, 0}};
     init(e);
     e.submit(Side::Buy, OrderType::Market, TimeInForce::IOC, QuantityLots{1});
+
+    // The order arrives at 50 ns, before the book changes at 100 ns.
     e.on_market_event(ev(100, 6, 2, 110, 10, MarketEventType::Modify, Side::Sell));
+
     REQUIRE(e.fills().size() == 1);
     REQUIRE(e.fills()[0].timestamp == Timestamp{50});
     REQUIRE(e.fills()[0].price == PriceTicks{102});
     REQUIRE(e.now() == Timestamp{100});
 }
+
 TEST_CASE("Cancellation latency and trade-at-arrival ties are causal") {
     ExecutionEngine e{{Timestamp{10}, QueueModel::Conservative, 0, 0}};
     init(e);
     const auto id =
         e.submit(Side::Buy, OrderType::Limit, TimeInForce::GTC, QuantityLots{1}, PriceTicks{99});
+
+    // The print at 10 ns precedes the arrival of the new limit order.
     e.on_market_event(ev(10, 6, 0, 99, 1, MarketEventType::Trade));
     REQUIRE(e.fills().empty());
     REQUIRE(order(e, id).status == OrderStatus::Active);
+
+    // The next print arrives while the cancellation is in flight.
     e.cancel(id);
     e.on_market_event(ev(15, 7, 0, 99, 1, MarketEventType::Trade));
     REQUIRE(order(e, id).status == OrderStatus::Filled);
+
     e.on_market_event(ev(20, 8, 0, 200, 1, MarketEventType::Trade));
     REQUIRE(order(e, id).status == OrderStatus::Filled);
     REQUIRE(e.fills().size() == 1);
     REQUIRE(e.valid());
 }
+
 TEST_CASE("Snapshot resets cancel resting clients and final horizon does not invent fills") {
     ExecutionEngine e;
     init(e);

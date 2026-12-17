@@ -3,6 +3,7 @@
 #include "microback/types.hpp"
 #include <stdexcept>
 namespace microback {
+// One atom is one millionth of a tick times a lot.
 using MoneyAtoms = __int128;
 inline constexpr MoneyAtoms money_scale = 1000000;
 inline MoneyAtoms money_add(MoneyAtoms a, MoneyAtoms b) {

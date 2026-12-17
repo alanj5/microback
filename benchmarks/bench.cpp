@@ -151,6 +151,9 @@ void replay(benchmark::State &s) {
     }
     rates(s, count);
 }
+
+// Time historical updates with no client orders, strategy callbacks or history recording.
+// Generate the input once, outside the timed loop.
 void execution(benchmark::State &s) {
     const auto count = s.range(0);
     const auto events =

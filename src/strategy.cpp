@@ -18,6 +18,7 @@ ImbalanceStrategy::ImbalanceStrategy(ImbalanceParameters p) : parameters_(p) {
         p.exit_threshold >= p.entry_threshold || p.size.value() <= 0)
         throw std::invalid_argument("invalid imbalance parameters");
 }
+
 void ImbalanceStrategy::on_market_event(Context &ctx, const MarketEvent &) {
     if (!ctx.book().midpoint())
         return;
@@ -44,17 +45,20 @@ void ImbalanceStrategy::on_market_event(Context &ctx, const MarketEvent &) {
     ctx.submit_market(delta > 0 ? Side::Buy : Side::Sell,
                       QuantityLots{static_cast<std::int64_t>(delta > 0 ? delta : -delta)});
 }
+
 MarketMaker::MarketMaker(MakerParameters p) : parameters_(p) {
     if (p.size.value() <= 0 || p.position_limit.value() <= 0 || p.min_spread.value() < 1 ||
         p.max_spread < p.min_spread || p.skew_ticks_per_lot.value() < 0)
         throw std::invalid_argument("invalid maker parameters");
 }
+
 void MarketMaker::on_start(Context &) {
     buy_.reset();
     sell_.reset();
     buy_cancel_ = false;
     sell_cancel_ = false;
 }
+
 void MarketMaker::quote(Context &ctx) {
     const auto bid = ctx.book().best_bid(), ask = ctx.book().best_ask();
     const auto pos = ctx.portfolio().state().position.value();
@@ -100,6 +104,7 @@ void MarketMaker::quote(Context &ctx) {
     update(Side::Buy, buy_, buy_cancel_);
     update(Side::Sell, sell_, sell_cancel_);
 }
+
 void MarketMaker::on_market_event(Context &ctx, const MarketEvent &) { quote(ctx); }
 void MarketMaker::on_timer(Context &ctx, Timestamp) { quote(ctx); }
 Result run_backtest(EventSource &source, Strategy &strategy, RunConfig config) {
@@ -108,6 +113,8 @@ Result run_backtest(EventSource &source, Strategy &strategy, RunConfig config) {
     ExecutionEngine engine{config.execution, config.risk, config.initial_cash};
     Context ctx{engine};
     Result result;
+
+    // Fills, timers and market updates can share a timestamp. Append in callback order.
     auto sample = [&] {
         const auto mid = engine.book().midpoint();
         result.history.push_back(
@@ -119,6 +126,7 @@ Result run_backtest(EventSource &source, Strategy &strategy, RunConfig config) {
         strategy.on_fill(ctx, fill);
         sample();
     });
+
     bool started = false;
     Timestamp timer;
     MarketEvent event{};
@@ -132,6 +140,7 @@ Result run_backtest(EventSource &source, Strategy &strategy, RunConfig config) {
                 timer = next_time(timer, config.timer_interval);
             }
         }
+
         if (!engine.on_market_event(event))
             continue;
         if (!started) {
@@ -141,8 +150,11 @@ Result run_backtest(EventSource &source, Strategy &strategy, RunConfig config) {
                         ? next_time(engine.now(), config.timer_interval)
                         : Timestamp{};
         }
+
         strategy.on_market_event(ctx, event);
         engine.flush();
+
+        // A tied timer follows the first published event at this timestamp and its flush.
         if (config.timer_interval.value() > 0 && timer == engine.now()) {
             strategy.on_timer(ctx, timer);
             engine.flush();
@@ -150,6 +162,7 @@ Result run_backtest(EventSource &source, Strategy &strategy, RunConfig config) {
         }
         sample();
     }
+
     engine.finish();
     if (started) {
         strategy.on_end(ctx);

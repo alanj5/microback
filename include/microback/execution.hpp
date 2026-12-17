@@ -10,7 +10,6 @@
 namespace microback {
 enum class QueueModel : std::uint8_t { Conservative, Neutral, Optimistic };
 enum class Liquidity : std::uint8_t { Maker, Taker };
-// One atom = one millionth of one tick*lot monetary unit.
 
 class LatencyModel {
   public:
@@ -110,6 +109,7 @@ class ExecutionEngine {
     OrderId submit(Side, OrderType, TimeInForce, QuantityLots, PriceTicks limit = {});
     void cancel(OrderId);
     void flush();
+    // Returns true when replay publishes a complete book for the strategy.
     bool on_market_event(const MarketEvent &);
     void run(EventSource &);
     void finish();

@@ -23,6 +23,7 @@ py::int_ integer(MoneyAtoms value) {
     std::ranges::reverse(s);
     return py::module_::import("builtins").attr("int")(s).cast<py::int_>();
 }
+
 MoneyAtoms atoms(const py::handle &value) {
     const auto s = py::str(value).cast<std::string>();
     if (s.empty())
@@ -36,13 +37,16 @@ MoneyAtoms atoms(const py::handle &value) {
     }
     return result;
 }
+
 template <class T> void setting(const py::dict &d, const char *key, T &value) {
     if (d.contains(key))
         value = d[key].cast<T>();
 }
+
 py::object midpoint(const std::optional<Midpoint> &m) {
     return m ? py::cast(m->as_double()) : py::none();
 }
+
 py::dict run(const std::string &path, const py::dict &p, const std::string &name,
              const py::dict &c) {
     RunConfig cfg;
@@ -72,6 +76,7 @@ py::dict run(const std::string &path, const py::dict &p, const std::string &name
         cfg.execution.queue_model = QueueModel::Optimistic;
     else if (queue != "conservative")
         throw py::value_error("unknown queue model");
+
     std::unique_ptr<Strategy> strategy;
     std::int64_t size = 1;
     setting(p, "size", size);
@@ -97,15 +102,19 @@ py::dict run(const std::string &path, const py::dict &p, const std::string &name
         strategy = std::make_unique<MarketMaker>(mp);
     } else
         throw py::value_error("unknown strategy");
+
     auto source = open_event_source(path);
     Result result;
     {
+        // The simulation uses only native objects. Reacquire the GIL before building rows.
         py::gil_scoped_release release;
         result = run_backtest(*source, *strategy, cfg);
     }
+
     py::list orders, fills, history, rejections;
     const char *statuses[] = {"pending", "active",    "partially_filled",
                               "filled",  "cancelled", "rejected"};
+
     for (const auto &o : result.orders) {
         py::dict d;
         d["client_order_id"] = o.client_order_id.value();
@@ -122,6 +131,7 @@ py::dict run(const std::string &path, const py::dict &p, const std::string &name
         d["status"] = statuses[static_cast<std::size_t>(o.status)];
         orders.append(d);
     }
+
     for (const auto &f : result.fills) {
         py::dict d;
         d["client_order_id"] = f.client_order_id.value();
@@ -135,6 +145,7 @@ py::dict run(const std::string &path, const py::dict &p, const std::string &name
         d["arrival_mid_ticks"] = midpoint(f.arrival_mid);
         fills.append(d);
     }
+
     for (const auto &h : result.history) {
         py::dict d;
         d["timestamp_ns"] = h.timestamp.value();
@@ -158,6 +169,7 @@ py::dict run(const std::string &path, const py::dict &p, const std::string &name
         d["exposure_atoms"] = h.valuation ? py::object(integer(h.valuation->exposure)) : py::none();
         history.append(d);
     }
+
     for (const auto &r : result.rejections) {
         py::dict d;
         d["client_order_id"] = r.id.value();
@@ -165,6 +177,7 @@ py::dict run(const std::string &path, const py::dict &p, const std::string &name
         d["reason"] = static_cast<unsigned>(r.reason);
         rejections.append(d);
     }
+
     py::dict out;
     out["orders"] = orders;
     out["fills"] = fills;

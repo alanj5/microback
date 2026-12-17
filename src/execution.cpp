@@ -8,6 +8,7 @@ bool terminal(OrderStatus status) {
     return status == OrderStatus::Filled || status == OrderStatus::Cancelled ||
            status == OrderStatus::Rejected;
 }
+
 std::int64_t narrow(MoneyAtoms value) {
     if (value < 0 || value > std::numeric_limits<std::int64_t>::max())
         throw std::overflow_error("execution integer overflow");
@@ -18,6 +19,7 @@ ConstantLatency::ConstantLatency(Timestamp latency) : latency_(latency) {
     if (latency.value() < 0)
         throw std::invalid_argument("negative latency");
 }
+
 ExecutionEngine::ExecutionEngine(ExecutionConfig config, RiskLimits risk, MoneyAtoms initial_cash)
     : config_(config), risk_(risk), portfolio_(initial_cash), latency_(config.latency_ns) {
     validate_limits(risk_);
@@ -28,15 +30,18 @@ ExecutionEngine::ExecutionEngine(ExecutionConfig config, RiskLimits risk, MoneyA
         config.taker_fee_ppm < -1000000 || config.taker_fee_ppm > 1000000)
         throw std::invalid_argument("fee rate outside +/-100 percent");
 }
+
 Timestamp ExecutionEngine::arrival() {
     return Timestamp{
         narrow(static_cast<MoneyAtoms>(now_.value()) + latency_.sample_latency().value())};
 }
+
 void ExecutionEngine::schedule(OrderId id, ActionKind kind, Timestamp time) {
     if (next_action_ == std::numeric_limits<std::uint64_t>::max())
         throw std::overflow_error("action sequence exhausted");
     actions_.push({time, Sequence{next_action_++}, id, kind});
 }
+
 OrderId ExecutionEngine::submit(Side side, OrderType type, TimeInForce tif, QuantityLots quantity,
                                 PriceTicks limit) {
     if (failed_)
@@ -50,6 +55,7 @@ OrderId ExecutionEngine::submit(Side side, OrderType type, TimeInForce tif, Quan
         throw std::invalid_argument("invalid client order");
     if (next_id_ == std::numeric_limits<std::uint64_t>::max())
         throw std::overflow_error("client IDs exhausted");
+
     const OrderId id{next_id_};
     const auto time = arrival();
     SimOrder order{};
@@ -63,9 +69,12 @@ OrderId ExecutionEngine::submit(Side side, OrderType type, TimeInForce tif, Quan
     order.submitted_at = now_;
     order.exchange_arrival_at = time;
     order.decision_mid = book().midpoint();
+
     std::optional<RejectionReason> reason;
     if (quantity > risk_.max_order_size)
         reason = RejectionReason::OrderSize;
+
+    // Either side can fill first. Reserve outstanding buys and sells independently.
     MoneyAtoms buys = 0, sells = 0;
     for (const auto &[existing_id, existing] : orders_) {
         (void)existing_id;
@@ -82,11 +91,13 @@ OrderId ExecutionEngine::submit(Side side, OrderType type, TimeInForce tif, Quan
     if (!reason && (position + buys > risk_.max_position.value() ||
                     position - sells < -static_cast<MoneyAtoms>(risk_.max_position.value())))
         reason = RejectionReason::Position;
+
     if (!reason && risk_.max_notional_atoms > 0) {
         auto reference = type == OrderType::Limit
                              ? std::optional<PriceTicks>{limit}
                              : (side == Side::Buy ? book().best_ask() : book().best_bid());
         if (type == OrderType::Market) {
+            // Price the entire market order at the worst displayed opposite-side price.
             const auto depth = book().depth(side == Side::Buy ? Side::Sell : Side::Buy,
                                             std::numeric_limits<std::size_t>::max());
             if (!depth.empty())
@@ -97,6 +108,7 @@ OrderId ExecutionEngine::submit(Side side, OrderType type, TimeInForce tif, Quan
         else if (notional_atoms(*reference, quantity) > risk_.max_notional_atoms)
             reason = RejectionReason::Notional;
     }
+
     if (reason) {
         order.status = OrderStatus::Rejected;
         order.remaining_quantity = QuantityLots{0};
@@ -106,6 +118,7 @@ OrderId ExecutionEngine::submit(Side side, OrderType type, TimeInForce tif, Quan
         ++next_id_;
         return id;
     }
+
     orders_.emplace(id, order);
     try {
         schedule(id, ActionKind::Submit, time);
@@ -116,6 +129,7 @@ OrderId ExecutionEngine::submit(Side side, OrderType type, TimeInForce tif, Quan
     ++next_id_;
     return id;
 }
+
 void ExecutionEngine::cancel(OrderId id) {
     if (!ready_ || loading_snapshot_)
         throw std::logic_error("cancel during incomplete snapshot");
@@ -125,9 +139,11 @@ void ExecutionEngine::cancel(OrderId id) {
         throw std::invalid_argument("unknown client ID");
     schedule(id, ActionKind::Cancel, arrival());
 }
+
 std::int64_t ExecutionEngine::visible(LevelKey key) const {
     return book().quantity_at(key.first, key.second).value();
 }
+
 void ExecutionEngine::fill(SimOrder &order, PriceTicks price, std::int64_t quantity,
                            Liquidity liquidity) {
     const auto notional = narrow(static_cast<MoneyAtoms>(price.value()) * quantity);
@@ -141,6 +157,8 @@ void ExecutionEngine::fill(SimOrder &order, PriceTicks price, std::int64_t quant
                 static_cast<MoneyAtoms>(notional) * ppm,
                 order.decision_mid,
                 order.arrival_mid};
+
+    // Check the ledger update before publishing the fill to the strategy.
     auto next_portfolio = portfolio_;
     next_portfolio.apply(record);
     fills_.push_back(record);
@@ -149,9 +167,11 @@ void ExecutionEngine::fill(SimOrder &order, PriceTicks price, std::int64_t quant
     order.filled_quantity = QuantityLots{order.filled_quantity.value() + quantity};
     order.status =
         order.remaining_quantity.value() == 0 ? OrderStatus::Filled : OrderStatus::PartiallyFilled;
+
     if (fill_callback_)
         fill_callback_(record);
 }
+
 void ExecutionEngine::cancel_at_exchange(SimOrder &order) {
     if (terminal(order.status))
         return;
@@ -170,11 +190,13 @@ void ExecutionEngine::cancel_at_exchange(SimOrder &order) {
     order.remaining_quantity = QuantityLots{0};
     order.status = OrderStatus::Cancelled;
 }
+
 void ExecutionEngine::activate(SimOrder &order) {
     if (order.status != OrderStatus::Pending)
         return;
     order.arrival_mid = book().midpoint();
     order.status = OrderStatus::Active;
+
     const auto side = order.side == Side::Buy ? Side::Sell : Side::Buy;
     for (const auto &level : book().depth(side, std::numeric_limits<std::size_t>::max())) {
         if (order.remaining_quantity.value() == 0)
@@ -183,6 +205,8 @@ void ExecutionEngine::activate(SimOrder &order) {
             (order.side == Side::Buy ? level.price > order.limit_price
                                      : level.price < order.limit_price))
             break;
+
+        // Displayed depth can still include simulated fills and recent trade prints.
         auto &consumed = consumed_[{side, level.price}];
         const auto available = narrow(
             std::max<MoneyAtoms>(0, static_cast<MoneyAtoms>(level.quantity.value()) - consumed -
@@ -199,6 +223,8 @@ void ExecutionEngine::activate(SimOrder &order) {
         cancel_at_exchange(order);
         return;
     }
+
+    // A resting remainder joins behind available depth and earlier client orders.
     const LevelKey own_level{order.side, order.limit_price};
     order.historical_ahead = QuantityLots{
         narrow(std::max<MoneyAtoms>(0, static_cast<MoneyAtoms>(visible(own_level)) -
@@ -213,6 +239,7 @@ void ExecutionEngine::activate(SimOrder &order) {
     }
     order.client_ahead = QuantityLots{narrow(client)};
 }
+
 void ExecutionEngine::process_until(Timestamp time, bool inclusive) {
     while (!actions_.empty() &&
            (actions_.top().time < time || (inclusive && actions_.top().time == time))) {
@@ -226,6 +253,7 @@ void ExecutionEngine::process_until(Timestamp time, bool inclusive) {
             cancel_at_exchange(order);
     }
 }
+
 void ExecutionEngine::flush() {
     if (loading_snapshot_)
         throw std::logic_error("flush during incomplete snapshot");
@@ -240,12 +268,14 @@ void ExecutionEngine::flush() {
         throw;
     }
 }
+
 void ExecutionEngine::passive_trade(const MarketEvent &event) {
     for (auto &[id, order] : orders_) {
         (void)id;
         if (order.status == OrderStatus::Pending || terminal(order.status) ||
             order.side != event.side || order.limit_price != event.price)
             continue;
+
         auto quantity = event.quantity.value();
         const auto ahead = std::min(quantity, order.historical_ahead.value());
         order.historical_ahead = QuantityLots{order.historical_ahead.value() - ahead};
@@ -262,10 +292,12 @@ void ExecutionEngine::passive_trade(const MarketEvent &event) {
         pending = narrow(static_cast<MoneyAtoms>(pending) + event.quantity.value());
     }
 }
+
 void ExecutionEngine::cancellation_effect(LevelKey key, Cancellation observation) {
     auto removed = observation.removed;
     const auto before = observation.pool_before;
     auto &trades = unreflected_trades_[key];
+    // Only the decrease left after matching earlier prints counts as cancellation.
     const auto reflected = std::min(trades, removed);
     trades -= reflected;
     removed -= reflected;
@@ -287,22 +319,30 @@ void ExecutionEngine::cancellation_effect(LevelKey key, Cancellation observation
                                               std::min(reduction, order.historical_ahead.value())};
     }
 }
+
 bool ExecutionEngine::on_market_event(const MarketEvent &event) {
     if (failed_)
         throw std::logic_error("execution failed");
     try {
         if (event.timestamp_ns < now_)
             throw std::invalid_argument("event before execution clock");
+
+        // Earlier arrivals trade against the previous book.
         process_until(event.timestamp_ns, false);
         now_ = event.timestamp_ns;
+
+        // Keep the original price and size before replay modifies the book.
         std::optional<Order> old;
         if (event.order_id.value() != 0)
             old = book().find(event.order_id);
+
+        // Wait for a complete snapshot before exposing the new book to clients.
         const bool published = replay_.ingest(event);
         if (!published) {
             loading_snapshot_ = true;
             return false;
         }
+
         if (event.type == MarketEventType::Snapshot) {
             loading_snapshot_ = false;
             if (ready_)
@@ -317,6 +357,7 @@ bool ExecutionEngine::on_market_event(const MarketEvent &event) {
         } else {
             if (event.type == MarketEventType::Trade)
                 passive_trade(event);
+
             if (old &&
                 (event.type == MarketEventType::Cancel || event.type == MarketEventType::Modify)) {
                 const auto after =
@@ -324,11 +365,13 @@ bool ExecutionEngine::on_market_event(const MarketEvent &event) {
                         ? 0
                         : event.quantity.value();
                 const LevelKey key{old->side, old->price};
+                // Undo the update at the old price to recover the previous level total.
                 const auto total_before = visible(key) - after + old->quantity.value();
                 if (after < old->quantity.value())
                     cancellation_effect(key, {.removed = old->quantity.value() - after,
                                               .pool_before = total_before});
             }
+
             // Shadow consumption is capped by current historical depth. Growth adds
             // available lots once; it does not also release previously consumed lots.
             if (old) {
@@ -337,6 +380,9 @@ bool ExecutionEngine::on_market_event(const MarketEvent &event) {
                 used = std::min(used, visible(key));
             }
         }
+
+        // A print at the arrival time can fill a resting order before its cancel,
+        // but a new order arriving at that instant joins after the print.
         process_until(event.timestamp_ns, true);
         now_ = event.timestamp_ns;
         return true;
@@ -345,6 +391,7 @@ bool ExecutionEngine::on_market_event(const MarketEvent &event) {
         throw;
     }
 }
+
 void ExecutionEngine::finish() {
     if (failed_)
         throw std::logic_error("execution failed");
@@ -355,6 +402,7 @@ void ExecutionEngine::finish() {
         throw;
     }
 }
+
 void ExecutionEngine::advance_to(Timestamp time) {
     if (failed_ || loading_snapshot_)
         throw std::logic_error("cannot advance failed/incomplete engine");
@@ -368,6 +416,7 @@ void ExecutionEngine::advance_to(Timestamp time) {
         throw;
     }
 }
+
 void ExecutionEngine::run(EventSource &source) {
     if (failed_)
         throw std::logic_error("execution failed");
@@ -381,6 +430,7 @@ void ExecutionEngine::run(EventSource &source) {
         throw;
     }
 }
+
 bool ExecutionEngine::valid() const {
     if (!book().valid())
         return false;

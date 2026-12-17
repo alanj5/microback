@@ -6,8 +6,8 @@ arrival. In one regression test, a buy decision is made when the best ask is
 102 ticks. By arrival it has moved to 110. The market buy fills at 110, while a
 buy limit at 102 rests.
 
-[Follow the event loop](src/execution.cpp#L290) ·
-[Read the latency regression](tests/cpp/test_execution.cpp#L162) ·
+[Follow the event loop](src/execution.cpp#L323) ·
+[Read the latency regression](tests/cpp/test_execution.cpp#L163) ·
 [See the benchmark results](docs/benchmarks/optimized/report.md)
 
 ## Run the demo

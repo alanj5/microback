@@ -33,6 +33,7 @@ struct DepthLevel {
     QuantityLots quantity;
     bool operator==(const DepthLevel &) const = default;
 };
+// Each depth query returns an owned copy of the requested price levels.
 using DepthView = std::vector<DepthLevel>;
 struct Midpoint {
     PriceTicks floor_ticks;
