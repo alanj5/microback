@@ -86,8 +86,8 @@ Conservative maker mean inventory is -307,883.9195 lots, maximum absolute invent
 491,466 lots (0.00491466 BTC). Mean gross midpoint exposure is $270.294858;
 maximum is $420.200481. End inventory is marked, without forced liquidation.
 Queue models infer cancellation position from aggregated L2 changes. Passive fills
-require same-price prints; price-through fills and market impact are not inferred.
-See [execution semantics](../execution-model.md) and [assumptions](../assumptions.md).
+require same-price prints. See the [queue models](../execution-model.md#l2-queue-assumptions)
+and the [model assumptions](../assumptions.md).
 
 ![Queue model sensitivity](kraken/queues.png)
 ![Maker inventory](kraken/maker-inventory.png)
@@ -110,8 +110,9 @@ strategies, and retained in [the label table](kraken/adverse-selection.csv).
 
 Future midpoint is backward-as-of at fill time plus horizon. Labels beyond the
 observed end or whose available midpoint is older than the horizon are censored.
-Even uncensored 1/10 ms labels reflect receipt-time observations; sparse updates
-can retain the last known midpoint and do not reveal exchange-time dynamics.
+Even uncensored 1/10 ms labels reflect receipt-time observations. The lookup
+skips missing midpoints, so it may use a recent two-sided quote after the book
+has become one-sided, provided the quote meets the staleness cutoff.
 All imbalance fill labels are separately saved in
 [imbalance-adverse-selection.csv](kraken/imbalance-adverse-selection.csv).
 
@@ -239,5 +240,6 @@ artifacts directly and account for those fields when comparing manifests.
 clean wheel environment, and 24 complete native results matched the preserved
 pre-optimization extension. The one-command demo, benchmark build/static checks,
 package build and formatting checks passed. See [review](../review.md) and
-[checkpoint commands](../checkpoints.md). No remote is configured; Linux CI/perf
-results are not claimed.
+[checkpoint commands](../checkpoints.md). Hosted Ubuntu CI later passed all eight
+jobs in the [verified run](https://github.com/alanj5/microback/actions/runs/38478142940).
+The published performance measurements use the Mac environment described above.

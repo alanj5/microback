@@ -37,7 +37,7 @@ future midpoint move/markout labels at 1/10/100/1000 ms, with end/staleness cens
 Money and execution costs remain exact; net = gross − fees. Slippage is a separate
 execution-quality measure already embedded in gross PnL, and is not subtracted again.
 
-The specification-style methods `fills_df()`, `orders_df()`, `equity_df()` and
+The methods `fills_df()`, `orders_df()`, `equity_df()` and
 `positions_df()` return copies; `result.metrics` returns the default summary.
 The corresponding `.fills`, `.orders`, `.equity` and `.positions` tables remain
 available for direct pandas analysis.

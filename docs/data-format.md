@@ -1,14 +1,24 @@
 # Canonical data and venue normalization
 
-Single venue/instrument, signed 64-bit nonnegative nanoseconds, positive integer
-price ticks/lots, unsigned 64-bit nonzero monotonic sequence. The canonical CSV
-header is `timestamp_ns,sequence,order_id,price_ticks,quantity_lots,type,side`.
-Types: Snapshot/Add/Modify/Cancel/Trade. Sides: Buy/Sell, indicating resting liquidity
-for Trade. See replay.md for transactional snapshot markers (ID 0 Buy begin/Sell end),
-absolute modifications, nonzero L3 trade IDs and informational ID 0 L2 prints.
-Event order is validated rather than silently sorted. Timestamp regression, duplicate/
-regressed sequence, missing snapshot, crossing, invalid domain values fail fast;
-sequence gaps are counted. Engine input cannot mix symbols.
+Each stream covers one instrument at one venue. The canonical CSV header is
+`timestamp_ns,sequence,order_id,price_ticks,quantity_lots,type,side`.
+Timestamps are nonnegative signed 64-bit nanoseconds and may repeat. Sequence
+numbers are nonzero unsigned 64-bit integers and must strictly increase.
+
+Price ticks and quantity lots are positive integers except on snapshot markers
+and cancellations, where both fields must be zero.
+
+- A `Snapshot` row with ID 0 and side `Buy` opens a snapshot. A matching row
+  with side `Sell` closes it. All rows, including both markers, must share one
+  timestamp. Replay publishes the new book only after validating the end state.
+- `Add` and `Modify` use a nonzero order ID and absolute price and size.
+- `Cancel` removes the order identified by its nonzero ID.
+- `Trade` records the resting side (`Buy` or `Sell`). A nonzero ID identifies
+  the historical order to decrement. An ID of 0 leaves historical depth unchanged.
+
+[Replay](../src/replay_engine.cpp) processes events in input order and counts
+sequence gaps. It rejects time or sequence regressions, duplicate sequence
+numbers, missing snapshots, crossed books and invalid field values.
 
 ## Binary v1
 
@@ -57,28 +67,47 @@ Book checksum cannot certify relative ordering of the separate trade channel.
 Trades may be received after the matching book decrease; L2 execution consequently
 has feed-order uncertainty in addition to queue uncertainty.
 
+The Python adapter writes through a sibling file named by appending `.tmp` to
+the output path. Use distinct paths for the raw input, CSV output and temporary
+file. If the raw input is the temporary path, the adapter can truncate and then
+delete it on failure. The collector's normal `.jsonl` to `.csv` naming keeps
+these paths separate.
+
 Official references: [book](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/book),
 [trade](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/trade),
 [checksum](https://docs.kraken.com/exchange/guides/websockets/book-checksum-v2).
 
-## Reproduce data
+## Collect a new Kraken sample
 
-```
-python -m pip install '.[data]'
-python scripts/collect_kraken.py data/raw/kraken-btc-usd.jsonl --seconds 120
-build/release/microback-convert data/raw/kraken-btc-usd.csv data/raw/kraken-btc-usd.mkt
-build/release/microback_cli data/raw/kraken-btc-usd.mkt
-python scripts/generate.py data/generated/small.csv
-python scripts/generate.py data/generated/1M.mkt --size 1M
-python scripts/generate.py data/generated/10M.mkt --size 10M
-python scripts/generate.py data/generated/100M.mkt --size 100M
+The collector overwrites existing files at the chosen path. Reserve
+`data/raw/kraken-btc-usd.*` for the frozen research capture. The commands
+below use a timestamped name for each new sample. Run them from the repository
+root after [creating the virtual environment and Release build](../README.md#build-and-test).
+
+```sh
+.venv/bin/python -m pip install '.[data]'
+capture="data/raw/kraken-live-$(date -u +%Y%m%dT%H%M%SZ)"
+.venv/bin/python scripts/collect_kraken.py "$capture.jsonl" --seconds 120
+build/release/microback-convert "$capture.csv" "$capture.mkt"
+build/release/microback_cli "$capture.mkt"
 ```
 
-Raw/generated streams are ignored. The committed manifest records the actual
-120-second capture checksum, times, tick/lot units and gap/checksum validation.
-A live recollection produces a different stream; preserving the frozen local files
-is required to reproduce exact research numbers. Public access is not an asserted
-redistribution license: raw data stays local, and the only committed venue sample is
-three small book messages used for parser regression. Synthetic generator v1 is
-streaming and deterministic across Python versions, with manifest/seed/SHA256;
-1M and 10M were generated and validated locally. 100M is available but not timed.
+Each live capture follows a different market path. To reproduce the
+[published results](research/report.md#reproduction-and-verification), use the
+original CSV and verify its SHA-256 against the [frozen capture manifest](datasets/kraken-btc-usd.json).
+Raw captures stay local. Public API access does not establish redistribution
+rights. The only venue sample in Git consists of three small book messages for
+parser regression tests.
+
+## Generate synthetic data
+
+```sh
+python3 scripts/generate.py data/generated/small.csv
+python3 scripts/generate.py data/generated/1M.mkt --size 1M
+python3 scripts/generate.py data/generated/10M.mkt --size 10M
+python3 scripts/generate.py data/generated/100M.mkt --size 100M
+```
+
+The deterministic generator streams events to disk and writes a manifest with
+the seed and SHA-256 digest. Git ignores generated streams. The 1M and 10M runs were
+validated locally. The 100M option is available but has no published timing.

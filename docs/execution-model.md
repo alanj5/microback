@@ -50,16 +50,17 @@ always equal original lots; terminal orders have zero remaining quantity.
 Passive limits require observed trades at their exact price and resting-liquidity side.
 Depth moving through a quote alone does not imply a fill. New displayed orders/size
 increases are behind an already resting client; they never increase its queue-ahead.
-Client FIFO is tracked separately from uncertain historical volume. A later client
-cannot reuse a trade volume already allocated to an earlier client. Known client
-cancellations remove their remaining size from later clients' ahead volume.
+Each simulated order tracks estimated historical volume ahead and volume from
+earlier simulated orders at the same price. When a simulated order is cancelled,
+its remaining quantity is removed from later simulated orders' client-ahead totals.
 
 ## L2 queue assumptions
 
 At arrival, historical ahead starts at current displayed size less known consumption
 and trade prints not yet reflected in depth. Earlier clients at that price contribute
-additional known client-ahead lots. Each trade depletes historical ahead, then client
-ahead, then fills remaining client lots. Source order IDs do not grant exact client
+additional known client-ahead lots. For each matching order, the simulator applies
+the print to that order's estimate of historical volume ahead, then to earlier
+client volume, then to the order itself. Source order IDs do not grant exact client
 queue knowledge in this mode.
 
 - Conservative (default): historical cancellations do not reduce ahead.
@@ -86,9 +87,11 @@ a replacement snapshot clears the entire overlay.
 
 This is a deliberately simplified counterfactual model. Historical participants do
 not react to simulated orders, no hidden liquidity is invented, and historical trades
-can concern liquidity a hypothetical client already consumed. This is unsuitable for
-large-impact strategies. The baseline allocates/inspects depth and scans client orders;
-no performance claim or optimisation is made before benchmarks/profiling.
+can concern liquidity a hypothetical client already consumed. Use it to study
+execution assumptions for orders where market impact can be ignored. Aggressive
+orders still walk materialized depth, and some queue updates scan client orders.
+The profiled aggregate quantity lookup uses the price-level map directly.
+See [the benchmark protocol](benchmarking.md) for the measured workload.
 
 ## Fees and references
 
@@ -104,12 +107,9 @@ against signed 64-bit range and fee products use GCC/Clang signed 128-bit interm
 Decimal currency conversion needs instrument tick/lot metadata at reporting boundaries.
 
 Every fill records the decision midpoint and exchange-arrival midpoint (exact half-tick
-representation where available), along with execution price. These support signed
-latency/arrival slippage decomposition in the accounting stage. Future midpoint/adverse
-selection labels must be computed after a run, never shown to strategy code.
-
-Portfolio/risk and strategy callbacks are subsequent stages. No cash/PnL/research
-claims are made for the current execution-only API.
+representation where available), along with execution price. The portfolio uses
+these values to track signed decision and arrival slippage. Future midpoint and
+adverse selection labels are computed after the run.
 
 ## Strategy, accounting and research boundaries
 

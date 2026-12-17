@@ -1,8 +1,8 @@
 # Final review and evidence
 
-Review scope: authoritative specification §§1–19 and development-request Definition
-of Done, including correctness, causality, ownership, cost accounting, reporting,
-performance, source/package boundaries, error paths, docs and generated-data exclusion.
+The review covered causality, ownership, cost accounting, reporting, performance,
+packaging and error paths. See the [architecture](architecture.md) for the design
+and the [model limits](assumptions.md) for known limitations.
 
 ## Substantive fixes
 
@@ -45,9 +45,9 @@ behaviour. Slippage is not double-subtracted. Future markouts use end/staleness
 censoring and are reporting-only. Extremely annualized short-window ratios are not
 presented as forecast quality.
 
-## Required deliverables
+## Validation coverage
 
-| Deliverable | Evidence |
+| Component | Evidence |
 | --- | --- |
 | C++20 FIFO book and deterministic replay | 52 native cases, validated CLI, Debug/Release/sanitizers |
 | Orders, partial fills, GTC/IOC, latency, fees, walking, L2 queue | execution tests and execution-model.md |
@@ -62,16 +62,15 @@ presented as forecast quality.
 
 Optional exact L3 client queue, stochastic latency, Python callbacks, custom ladder,
 concurrency and parser fuzzing are not claimed. No TSan need is introduced by the
-single-threaded implementation. Linux perf and GCC/Clang CI remain unexecuted on
-this macOS host; legitimate macOS stack sampling supplies profiler evidence. No
-Git remote existed at the original review, so those commits initially remained local.
-Subsequent hosted CI results and compiler portability fixes are recorded in checkpoints.md.
+single-threaded implementation. The published profiling evidence comes from macOS
+stack samples. Hosted Ubuntu GCC/Clang, sanitizer, Python, style and benchmark
+smoke jobs passed in the [verified CI run](https://github.com/alanj5/microback/actions/runs/38478142940).
+The [engineering log](checkpoints.md) records the compiler portability fixes and
+the transition from local to hosted validation.
 
-No stale TODO/FIXME/placeholder functions, secrets, raw large datasets or build
-artifacts are intentionally tracked. Reporting result/history copies remain a known
-cost of research runs. The one measured hot-path change removed depth materialization
-for quantity lookups; further changes require new profiles, not speculative tuning.
-See checkpoints.md for exact executed commands and outcomes.
+Copying results and event histories still costs time in research runs. The
+measured optimization removed full-depth copies from price-level quantity
+lookups. The benchmark excludes the cost of reporting.
 
 Post-hoc review also ensures missing marks yield None (never nonstandard JSON NaN),
 quantity totals use Python integers instead of overflowing NumPy int64 reductions,
@@ -79,13 +78,15 @@ and drawdown differences use exact monetary atoms before reporting conversion. T
 passive markout study filters maker fills; marketable quote arrivals remain classified
 and reported as taker fills, including their actual scenario taker fees.
 
-Converter review found a concrete filename collision: fixed `output.mkt.tmp` could
+The C++ converter review found a filename collision: fixed `output.mkt.tmp` could
 also be the CSV input name and be truncated. Conversion now reserves an exclusive
 temporary directory in the output's filesystem, then renames only validated data.
 CTest verifies source preservation, same-input rejection, retention of an existing
 output on malformed data, and cleanup. Kraken normalization also rejects float/bool
 inputs before Decimal construction and replaces equal price keys to preserve the
 latest lexeme/exponent for CRC32; dedicated parser regressions cover both cases.
+The Python adapter has its own fixed temporary filename. Its remaining collision
+case is documented in the [data guide](data-format.md#kraken-v2-l2).
 
 Benchmark counters now name seconds per item in the raw Google Benchmark output;
 benchmark.py derives ns/event with an explicit 1e9 conversion (CV stays dimensionless).

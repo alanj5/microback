@@ -18,6 +18,7 @@
   Price-through inference, inside-spread hypothetical prints and hidden liquidity are
   not synthesized. Quotes away from historical prints can remain unfilled. This is
   a conservative historical-print model, not an exact exchange matching engine.
+  See the [L2 queue assumptions](execution-model.md#l2-queue-assumptions).
 - Kraken book packets are checksum-validated and converted to final aggregate changes
   (removals before additions); repeated updates within a packet consolidate at a level.
   Canonical strategies may see intermediate level updates at the same receipt time.
@@ -40,9 +41,12 @@
   censored beyond the end and if stale by more than the horizon. Labels never reach
   Strategy/Context. Markout is signed future-mid minus fill, and midpoint move is signed
   future-mid minus arrival-mid; positive means favourable to the fill's side.
+  Midpoint lookup skips missing marks, so it can carry forward a recent two-sided
+  midpoint after the observed book has become one-sided.
 - Benchmarks are Release observations on an Apple M4; no cold-disk or cross-machine
   guarantee. macOS sampling is genuine profiler evidence but supplies no Linux perf
-  cycles, IPC, cache or branch counters. GCC/Linux CI is configured, unexecuted locally.
+  cycles, IPC, cache or branch counters. Hosted Linux GCC/Clang build and test
+  jobs passed in the [verified CI run](https://github.com/alanj5/microback/actions/runs/38478142940).
 - Raw venue/generated large data are excluded from Git. Exact real-data reproduction
   needs the locally preserved capture with its checksum; a recollection differs.
   No redistribution license is asserted for venue data. Optional exact L3, stochastic

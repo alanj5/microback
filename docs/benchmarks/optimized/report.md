@@ -7,7 +7,6 @@ generation and history reporting are excluded. Raw source hashes identify the ch
 | Workload | Before median ns/event | After median ns/event | Time reduction | Throughput gain | Before/after CV |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | execution/1000000/10 | 463.49 | 44.28 | 90.45% | 10.47x | 1.07% / 1.36% |
-
 | execution/1000000/100 | 1164.27 | 60.59 | 94.80% | 19.22x | 0.60% / 1.43% |
 
 execution/1000000/10 individual times before: 464.78, 461.40, 463.49, 467.48, 454.40 ns/event;
